@@ -1,0 +1,44 @@
+{
+  "name": "Sathwik Kotha",
+  "email": "sathwikkotha2003@gmail.com",
+  "phone": "+91-8341319001",
+  "location": "Hyderabad, India",
+  "work_authorization": "India (open to India hybrid/onsite or global remote)",
+  "linkedin_url": "https://www.linkedin.com/in/sathwik-kotha-53573522b/",
+  "github_url": "https://github.com/sathwikkotha",
+  "years_experience": 1.2,
+  "education": "B.Tech in Artificial Intelligence & Machine Learning, MGIT Hyderabad (2021-2025, CGPA 8.16/10)",
+  "current_role": "Associate Software Engineer at Truerize IQ Strategic Solutions (Nov 2025 - Present)",
+  "past_experience": "Data Science Intern at Bhavath Solutions (Jun 2025 - Oct 2025): anomaly detection with Isolation Forest, LOF, TensorFlow autoencoders, Streamlit/Plotly",
+  "verified_skills": [
+    "Python",
+    "FastAPI",
+    "Java",
+    "Spring Boot",
+    "Reactor Netty SSE",
+    "RAG",
+    "Agentic Tool-Calling",
+    "Qdrant",
+    "Hybrid Search",
+    "Reciprocal Rank Fusion (RRF)",
+    "Cross-Encoder Reranking",
+    "AST / Tree-sitter Chunking",
+    "Prompt Caching",
+    "LLM Guardrails",
+    "Evaluation Harnesses (MRR, Recall@k)",
+    "OpenAI API",
+    "MySQL",
+    "Redis",
+    "Docker",
+    "GitHub Actions"
+  ],
+  "flagship_highlights": [
+    "Built and own TrueCore AI Assist end-to-end: multi-tenant enterprise RAG + 130+ RBAC-scoped tools across 28 roles, 15,000+ monthly queries, <1.5s streaming TTFT, physical per-tenant Qdrant isolation, two-phase confirmation across 37 mutating tools, secondary critic pass (-40% ungrounded citations), prompt caching (-50% cached input billing), and 500+ adversarial CI assertions.",
+    "Built CodeSeek (open-source): agentic code-search engine with Python ast / JS-TS Tree-sitter chunking, Qdrant hybrid retrieval + RRF recovering MRR from 0.803 to 1.000, 28-question A/B evals, deterministic filesystem citation verification (100% precision), and CI regression gates."
+  ],
+  "forbidden_claims": [
+    "Do not claim more than 1.5 years of full-time professional experience.",
+    "Do not claim skills or tools outside verified_skills.",
+    "Do not fabricate company names, metrics, or degrees."
+  ]
+}

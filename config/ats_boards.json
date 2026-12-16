@@ -1,0 +1,31 @@
+{
+  "greenhouse_boards": [
+    "databricks",
+    "gleanwork",
+    "rubrik",
+    "mongodb",
+    "elastic",
+    "stripe",
+    "coinbase",
+    "zscaler",
+    "groww"
+  ],
+  "lever_boards": [],
+  "ashby_boards": [
+    "sarvam",
+    "composio",
+    "harvey",
+    "elevenlabs"
+  ],
+  "linkedin_post_queries": [
+    "\"hiring\" \"ai engineer\" india",
+    "\"hiring\" \"genai\" india",
+    "\"hiring\" \"llm\" \"engineer\" india",
+    "\"hiring\" \"ai engineer\" bengaluru",
+    "\"hiring\" \"ai engineer\" hyderabad"
+  ],
+  "linkedin_job_queries": [
+    { "keywords": "AI Engineer", "location": "India" },
+    { "keywords": "Generative AI Engineer", "location": "India" }
+  ]
+}

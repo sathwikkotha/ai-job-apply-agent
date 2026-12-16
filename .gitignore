@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+credentials.json
+token.json
+resume/*.pdf
+data/*.db
+output/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
