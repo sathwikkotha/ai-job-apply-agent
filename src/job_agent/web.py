@@ -259,6 +259,7 @@ def _handle_tick(secret_param: str, header_secret: str | None) -> dict[str, Any]
     if not _RUN_LOCK.acquire(blocking=False):
         return {"ran": False, "reason": "run_in_progress"}
 
+    handed_to_thread = False
     try:
         now = datetime.now(timezone.utc)
         today_ist = now.astimezone(IST).strftime("%Y-%m-%d")
@@ -284,10 +285,21 @@ def _handle_tick(secret_param: str, header_secret: str | None) -> dict[str, Any]
             store.close()
 
         cfg = build_run_config(settings, dry_run=False, trigger_kind="scheduled", allow_interactive_oauth=False)
-        stats = run_pipeline(cfg, now_utc=now)
-        return {"ran": True, "stats": stats}
+
+        def _bg_worker() -> None:
+            try:
+                run_pipeline(cfg, now_utc=now)
+            except Exception:
+                logger.exception("Scheduled background pipeline run failed")
+            finally:
+                _RUN_LOCK.release()
+
+        threading.Thread(target=_bg_worker, daemon=True).start()
+        handed_to_thread = True
+        return {"ran": True, "started": True, "date_ist": today_ist}
     finally:
-        _RUN_LOCK.release()
+        if not handed_to_thread:
+            _RUN_LOCK.release()
 
 
 @app.post("/api/tick")
