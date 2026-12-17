@@ -79,7 +79,7 @@ def load_effective_settings(
         "min_fit_score": int(os.environ.get("MIN_FIT_SCORE", "7")),
         "max_required_years": int(os.environ.get("MAX_REQUIRED_YEARS", "3")),
         "max_drafts_per_run": int(os.environ.get("MAX_DRAFTS_PER_RUN", "25")),
-        "apify_max_posts": int(os.environ.get("APIFY_MAX_POSTS_PER_QUERY", "10")),
+        "apify_max_posts": int(os.environ.get("APIFY_MAX_POSTS_PER_QUERY", "15")),
         "enable_linkedin_public_jobs": os.environ.get("ENABLE_LINKEDIN_PUBLIC_JOBS", "false").lower() == "true",
         "enable_free_ats_boards": os.environ.get("ENABLE_FREE_ATS_BOARDS", "true").lower() == "true",
         "enable_remote_apis": os.environ.get("ENABLE_REMOTE_APIS", "true").lower() == "true",

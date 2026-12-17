@@ -6,7 +6,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from job_agent.digest_formatter import format_digest_html, format_digest_markdown
-from job_agent.filters.groq_evaluator import SYSTEM_PROMPT, GroqEvaluator
+from job_agent.filters.groq_evaluator import SYSTEM_PROMPT, GroqEvaluator, _sanitize_copy
 from job_agent.filters.prefilter import clean_emails, evaluate_prefilter, is_posted_today
 from job_agent.gmail_client import _build_mime_message, resolve_resume_attachment
 from job_agent.models import FitAssessment, JobPosting
@@ -192,6 +192,39 @@ def test_prefilter_enforces_ai_role_and_experience_cap_without_false_rejections(
         posted_at=now,
     )
     assert evaluate_prefilter(crud_backend, max_required_years=3, now_utc=now).reason == "not_ai_engineer_role"
+
+    meltwater_words = JobPosting(
+        uid="l",
+        source="linkedin_post",
+        title="Meltwater is hiring an AI Engineer in Hyderabad",
+        url="https://linkedin.com/7",
+        description=(
+            "Meltwater is hiring an AI Engineer in Hyderabad.\n"
+            "Five plus years of experience is expected, with strong Python and LLM fundamentals. https://lnkd.in/x"
+        ),
+        posted_at=now,
+    )
+    assert evaluate_prefilter(meltwater_words, max_required_years=3, now_utc=now).reason == "experience_too_high_5y"
+
+    multi_role_post = JobPosting(
+        uid="m",
+        source="linkedin_post",
+        title="We're hiring! Two open roles",
+        url="https://linkedin.com/8",
+        description=(
+            "We're hiring! Two open roles\n"
+            "1️⃣ AI Engineer | Bangalore / Hyderabad (Hybrid)\n"
+            "Agents that call tools, Python, Docker, guardrails.\n"
+            "2️⃣ Java Backend Developer | Bangalore (Hybrid)\n"
+            "For someone with 5+ years who can join within 15 days.\n"
+            "Share resume at hr@humanwiz.space"
+        ),
+        posted_at=now,
+        emails_in_text=["hr@humanwiz.space"],
+    )
+    multi_dec = evaluate_prefilter(multi_role_post, max_required_years=3, now_utc=now)
+    assert multi_dec.kept is True and multi_dec.clean_emails == ["hr@humanwiz.space"]
+    assert _sanitize_copy("Built RAG with sub-second response times.") == "Built RAG with <1.5s response times."
 
 
 def test_linkedin_html_parsers_extract_external_apply_url():

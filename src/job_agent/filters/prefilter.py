@@ -69,6 +69,17 @@ RE_YEARS = re.compile(
     r"(\d{1,2})\s*(\+)?\s*(?:-|–|—|to)?\s*(\d{1,2})?\s*(\+)?\s*(?:year|yr)s?\s*(?:of\s+)?(?:exp|experience)?",
     re.IGNORECASE,
 )
+WORD_NUMBERS = {"four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+RE_WORD_YEARS = re.compile(
+    r"\b(four|five|six|seven|eight|nine|ten)\s*(?:\+|plus)?\s*(?:year|yr)s?\s*(?:of\s+)?(?:exp|experience)\b",
+    re.IGNORECASE,
+)
+RE_MULTI_ROLE = re.compile(
+    r"\b(?:two|three|multiple|several)\s+(?:open\s+)?(?:roles|positions|openings)\b|"
+    r"(?:^|\n)\s*(?:\[2\]|2[\.\)]|2\ufe0f?\u20e3)\s+\S",
+    re.IGNORECASE | re.MULTILINE,
+)
+RE_ROLE2_SPLIT = re.compile(r"\n\s*(?:\[2\]|2[\.\)]|2\ufe0f?\u20e3)\s+")
 RE_COMPANY_AGE = re.compile(r"\b\d{1,2}[\s-]*(?:year|yr)s?\s*(?:old|ago|in\s+business)\b", re.IGNORECASE)
 JUNK_EMAIL_PREFIXES = (
     "noreply",
@@ -137,6 +148,8 @@ def extract_min_years_required(text: str) -> int | None:
         lo = int(m.group(1))
         if 0 <= lo <= 25:
             mins.append(lo)
+    for m in RE_WORD_YEARS.finditer(scrubbed):
+        mins.append(WORD_NUMBERS[m.group(1).lower()])
     return min(mins) if mins else None
 
 
@@ -179,7 +192,12 @@ def evaluate_prefilter(
     if RE_ELITE_COLLEGE_ONLY.search(full_text):
         return FilterDecision(False, "college_restriction", [])
 
-    min_yrs = extract_min_years_required(full_text)
+    if RE_MULTI_ROLE.search(posting.description) and posting.source == "linkedin_post":
+        role1_body = RE_ROLE2_SPLIT.split(posting.description, maxsplit=1)[0]
+        years_scope = f"{posting.title}\n{role1_body}"
+    else:
+        years_scope = full_text
+    min_yrs = extract_min_years_required(years_scope)
     if min_yrs is not None and min_yrs > max_required_years:
         return FilterDecision(False, f"experience_too_high_{min_yrs}y", [], min_years_found=min_yrs)
 

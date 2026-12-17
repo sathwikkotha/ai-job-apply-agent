@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import time
 
 import httpx
@@ -19,15 +20,25 @@ SCORING:
   LLM orchestration, evals, vector search/reranking, fine-tuning, NLP/ML models) alongside SDE/backend work.
 - Set is_ai_engineer_role=false and fit_score<=4 for pure backend/full-stack/DevOps CRUD jobs that only ask you to
   "use AI tools/Copilot/Cursor" to code faster without building core AI systems.
+- MULTI-ROLE POSTS: If a post lists 2+ roles (e.g. Role 1 AI Engineer + Role 2 Java Developer 5+ yrs), evaluate ONLY
+  the AI/GenAI/LLM role's fit and years.
 - location_eligible=true for India (onsite/hybrid/remote) or global remote (false for US/EU-only or unknown US city).
 - If post requires IIT-only background, set fit_score <= 2.
 - Extract max_years_required (int or null). If min years > 3, fit_score <= 4.
 - If 0-3 yrs (or unstated) and >=30% core AI/RAG/Agent/LLM engineering fit, score 7-9.
 
 TRUTHFULNESS:
-- Cite ONLY skills/projects in CANDIDATE. Never claim >1.5 YOE or "sub-second" latency (exact TTFT is "<1.5s").
+- Cite ONLY skills/frameworks/projects in CANDIDATE (never claim LangChain/LangGraph/other unlisted tools or >1.5 YOE).
+- Never claim "sub-second" latency (exact TrueCore AI Assist TTFT is "<1.5s").
 - draft_body: 110-140 words plain text, first person, no emojis, end with "Best regards,\nSathwik Kotha".
 - career_form_blurb: 2 sentences written in FIRST PERSON ("I ..."), never third person."""
+
+
+RE_SUBSECOND = re.compile(r"\bsub[\s-]+second\b", re.IGNORECASE)
+
+
+def _sanitize_copy(text: str) -> str:
+    return RE_SUBSECOND.sub("<1.5s", text)
 
 
 class GroqEvaluator:
@@ -116,10 +127,12 @@ class GroqEvaluator:
             if content.startswith("```"):
                 content = content.strip("`").removeprefix("json").strip()
             assessment = FitAssessment.model_validate_json(content)
-            if assessment.draft_body and "sathwik" not in assessment.draft_body.lower():
-                assessment = assessment.model_copy(
-                    update={"draft_body": assessment.draft_body.rstrip() + "\n\nBest regards,\nSathwik Kotha"}
-                )
+            body = _sanitize_copy(assessment.draft_body)
+            blurb = _sanitize_copy(assessment.career_form_blurb)
+            if body and "sathwik" not in body.lower():
+                body = body.rstrip() + "\n\nBest regards,\nSathwik Kotha"
+            if body != assessment.draft_body or blurb != assessment.career_form_blurb:
+                assessment = assessment.model_copy(update={"draft_body": body, "career_form_blurb": blurb})
             return assessment
 
         raise RuntimeError("Groq evaluation failed after retries")
