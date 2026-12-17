@@ -124,7 +124,9 @@ def run_pipeline(cfg: RunConfig, now_utc: datetime | None = None) -> dict[str, A
             allow_interactive=cfg.allow_interactive_oauth,
             on_token_refresh=lambda tok: store.set_setting("gmail_token_json", tok),
         )
-    resume_bytes = resolve_resume_attachment(cfg.resume_pdf)
+    stored_b64 = str(store.get_setting("resume_pdf_base64", "") or "")
+    stored_name = str(store.get_setting("resume_pdf_name", "") or "")
+    resume_bytes = resolve_resume_attachment(cfg.resume_pdf, stored_b64=stored_b64, stored_name=stored_name)
 
     raw: list[JobPosting] = []
     if cfg.apify_token:

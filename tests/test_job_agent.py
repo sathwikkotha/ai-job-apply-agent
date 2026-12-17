@@ -397,11 +397,19 @@ def test_schedule_gate_settings_persistence_and_resume_base64(monkeypatch, tmp_p
     monkeypatch.setenv("RESUME_PDF_NAME", "CloudResume.pdf")
     att = resolve_resume_attachment(tmp_path / "nonexistent.pdf")
     assert att == ("CloudResume.pdf", b"%PDF-1.4 mock")
+    att_db = resolve_resume_attachment(
+        tmp_path / "nonexistent.pdf",
+        stored_b64=base64.b64encode(b"%PDF-1.5 db").decode("ascii"),
+        stored_name="DbResume.pdf",
+    )
+    assert att_db == ("DbResume.pdf", b"%PDF-1.5 db")
 
 
 def test_web_auth_settings_and_cron_tick(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path / "web.db"))
     monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("RESUME_PDF_PATH", str(tmp_path / "missing.pdf"))
+    monkeypatch.setenv("RESUME_PDF_BASE64", "")
     monkeypatch.setenv("DASHBOARD_PASSWORD", "secret-pass")
     monkeypatch.setenv("CRON_SECRET", "cron-secret")
     monkeypatch.setenv("SESSION_SECRET", "sess-secret")
@@ -420,6 +428,17 @@ def test_web_auth_settings_and_cron_tick(monkeypatch, tmp_path: Path):
     dash = client.get("/api/dashboard")
     assert dash.status_code == 200
     assert dash.json()["settings"]["schedule_time_ist"] == "12:15"
+    assert dash.json()["integrations"]["resume"] is False
+
+    up = client.post(
+        "/api/upload-resume",
+        json={
+            "filename": "MyResume.pdf",
+            "content_b64": base64.b64encode(b"%PDF-1.4 test-bytes").decode("ascii"),
+        },
+    )
+    assert up.status_code == 200
+    assert client.get("/api/dashboard").json()["integrations"]["resume"] is True
 
     saved = client.post(
         "/api/settings",

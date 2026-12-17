@@ -373,8 +373,36 @@ function renderSettings() {
     <div style="margin-top:16px;">
       <button class="btn-primary" onclick="saveSettings()">Save Settings to Database</button>
     </div>
+    <hr style="border:0;border-top:1px solid #e2e8f0;margin:20px 0;">
+    <div class="field">
+      <label>Resume PDF (Stored in Persistent Database for Gmail Drafts)</label>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+        <input type="file" id="resumeFile" accept="application/pdf,.pdf" style="max-width:320px;">
+        <button class="btn-green" onclick="uploadResume()">Upload Resume PDF</button>
+      </div>
+    </div>
   `;
   wrap.appendChild(card);
+}
+
+async function uploadResume() {
+  const inp = document.getElementById('resumeFile');
+  if (!inp.files || !inp.files[0]) { showToast('Pick a PDF file first.'); return; }
+  const file = inp.files[0];
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const b64 = String(reader.result || '').split(',')[1] || '';
+    const res = await fetch('/api/upload-resume', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({filename: file.name, content_b64: b64}),
+    });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.detail || 'Resume upload failed'); return; }
+    showToast(`Saved ${data.filename} to database!`);
+    await loadDashboard();
+  };
+  reader.readAsDataURL(file);
 }
 
 function splitLines(v) { return v.split(/\\r?\\n/).map(s => s.trim()).filter(Boolean); }

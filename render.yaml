@@ -21,8 +21,6 @@ services:
         generateValue: true
       - key: GMAIL_TOKEN_JSON
         sync: false
-      - key: RESUME_PDF_BASE64
-        sync: false
       - key: RESUME_PDF_NAME
         value: Sathwik_Kotha_Resume.pdf
       - key: DIGEST_RECIPIENT_EMAIL

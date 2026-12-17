@@ -48,6 +48,11 @@ class ResendPayload(BaseModel):
     run_id: str | None = None
 
 
+class ResumeUploadPayload(BaseModel):
+    filename: str = "Sathwik_Kotha_Resume.pdf"
+    content_b64: str
+
+
 def _open_store() -> SeenJobStore:
     return SeenJobStore(
         db_path=Path(os.environ.get("SQLITE_DB_PATH", "data/seen_jobs.db")),
@@ -85,12 +90,17 @@ def _integration_flags(store: SeenJobStore) -> dict[str, bool]:
             Path(os.environ.get("GMAIL_TOKEN_FILE", "token.json")).is_file(),
         ]
     )
+    has_resume = (
+        resume_path.is_file()
+        or bool(store.get_setting("resume_pdf_base64", ""))
+        or bool(os.environ.get("RESUME_PDF_BASE64", "").strip())
+    )
     return {
         "postgres": store.is_postgres,
         "gmail": has_gmail,
         "groq": bool(os.environ.get("GROQ_API_KEY", "").strip()),
         "apify": bool(os.environ.get("APIFY_TOKEN", "").strip()),
-        "resume": resume_path.is_file() or bool(os.environ.get("RESUME_PDF_BASE64", "").strip()),
+        "resume": has_resume,
     }
 
 
@@ -159,6 +169,28 @@ def update_settings(request: Request, payload: UiSettingsPayload) -> dict[str, A
     try:
         saved = save_ui_settings(store, payload)
         return {"ok": True, "settings": saved}
+    finally:
+        store.close()
+
+
+@app.post("/api/upload-resume")
+def upload_resume(request: Request, payload: ResumeUploadPayload) -> dict[str, Any]:
+    _require_auth(request)
+    import base64
+    import binascii
+
+    try:
+        raw = base64.b64decode(payload.content_b64.strip(), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 PDF payload.") from exc
+    if not raw.startswith(b"%PDF-") or len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File must be a valid PDF under 5 MB.")
+    fname = Path(payload.filename).name or "Sathwik_Kotha_Resume.pdf"
+    store = _open_store()
+    try:
+        store.set_setting("resume_pdf_base64", payload.content_b64.strip())
+        store.set_setting("resume_pdf_name", fname)
+        return {"ok": True, "filename": fname, "size_bytes": len(raw)}
     finally:
         store.close()
 

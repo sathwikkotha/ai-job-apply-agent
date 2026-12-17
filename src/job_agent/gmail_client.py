@@ -55,13 +55,21 @@ def _build_mime_message(
     return {"raw": raw}
 
 
-def resolve_resume_attachment(resume_pdf: Path | None) -> tuple[str, bytes] | None:
-    """Load resume PDF bytes from local path first, falling back to RESUME_PDF_BASE64 env var."""
+def resolve_resume_attachment(
+    resume_pdf: Path | None,
+    stored_b64: str = "",
+    stored_name: str = "",
+) -> tuple[str, bytes] | None:
+    """Load resume PDF bytes from local path, Postgres DB setting, or RESUME_PDF_BASE64 env var."""
     if resume_pdf is not None and resume_pdf.is_file():
         return (resume_pdf.name, resume_pdf.read_bytes())
-    b64 = os.environ.get("RESUME_PDF_BASE64", "").strip()
+    b64 = stored_b64.strip() or os.environ.get("RESUME_PDF_BASE64", "").strip()
     if b64:
-        fname = os.environ.get("RESUME_PDF_NAME", "Sathwik_Kotha_Resume.pdf").strip() or "Sathwik_Kotha_Resume.pdf"
+        fname = (
+            stored_name.strip()
+            or os.environ.get("RESUME_PDF_NAME", "Sathwik_Kotha_Resume.pdf").strip()
+            or "Sathwik_Kotha_Resume.pdf"
+        )
         return (fname, base64.b64decode(b64))
     return None
 

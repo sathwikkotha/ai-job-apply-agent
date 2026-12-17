@@ -14,18 +14,14 @@ This setup runs your AI Engineer Job Agent **24/7 for ₹0 (no credit card)** wi
 ## Step 2: Push Code to a **Private** GitHub Repo
 1. Initialize git inside `E:\ai-job-apply-agent` and push to a **Private** GitHub repository (`.env`, `credentials.json`, `token.json`, `resume/*.pdf`, and `data/` stay excluded via `.gitignore`).
 
-## Step 3: Export Your Headless Cloud Env Values Locally
-Run these two PowerShell commands in `E:\ai-job-apply-agent` (never commit the outputs!):
+## Step 3: Export Your Gmail Token Locally
+Run this PowerShell command in `E:\ai-job-apply-agent` (never commit the output!):
 
-1. Copy your Gmail OAuth token JSON in one line (`GMAIL_TOKEN_JSON`):
+1. Open `token.json` to copy `GMAIL_TOKEN_JSON`:
    ```powershell
-   Get-Content -Raw token.json
+   notepad token.json
    ```
-2. Convert your resume PDF to Base64 (`RESUME_PDF_BASE64`):
-   ```powershell
-   [Convert]::ToBase64String([IO.File]::ReadAllBytes("resume\Sathwik_Kotha_Resume.pdf")) | Set-Clipboard
-   ```
-   *(That copies the Base64 string straight to your clipboard so you can paste it into Render!)*
+*(Do **not** put the PDF in Render Environment Variables — Linux env vars fail above ~128 KB with `argument list too long`. Upload your PDF directly inside the Web UI under **Customize & Schedule -> Upload Resume PDF**, where it is saved safely in Neon Postgres!)*
 
 ## Step 4: Deploy on Render Free
 1. Go to [dashboard.render.com](https://dashboard.render.com) → **New +** → **Blueprint** (or **Web Service**) → select your private repo.
