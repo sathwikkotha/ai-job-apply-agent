@@ -159,10 +159,11 @@ def run_pipeline(cfg: RunConfig, now_utc: datetime | None = None) -> dict[str, A
     career_links: list[MatchedJob] = []
     rejected_stage2: list[MatchedJob] = []
     prefiltered_count = 0
+    seen_uids = store.load_seen_uids()
 
     try:
         for posting in raw:
-            if store.has_seen(posting.uid):
+            if posting.uid in seen_uids:
                 continue
             decision = evaluate_prefilter(
                 posting,
@@ -191,6 +192,7 @@ def run_pipeline(cfg: RunConfig, now_utc: datetime | None = None) -> dict[str, A
             ):
                 rejected_stage2.append(MatchedJob(posting, assessment))
                 if not cfg.dry_run:
+                    seen_uids.add(posting.uid)
                     store.mark_seen(
                         posting.uid,
                         posting.source,
@@ -217,6 +219,7 @@ def run_pipeline(cfg: RunConfig, now_utc: datetime | None = None) -> dict[str, A
                 career_links.append(MatchedJob(posting, assessment))
 
             if not cfg.dry_run:
+                seen_uids.add(posting.uid)
                 store.mark_seen(
                     posting.uid,
                     posting.source,

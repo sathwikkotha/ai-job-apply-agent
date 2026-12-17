@@ -452,3 +452,12 @@ def test_web_auth_settings_and_cron_tick(monkeypatch, tmp_path: Path):
     tick = client.post("/api/tick?secret=cron-secret")
     assert tick.status_code == 200
     assert tick.json()["ran"] is False
+    st = client.get("/api/run-status")
+    assert st.status_code == 200 and st.json()["running"] is False
+
+    store = SeenJobStore(tmp_path / "batch.db")
+    try:
+        store.mark_seen("u1", "ats_ashby", "AI Engineer", "Sarvam", 8)
+        assert store.load_seen_uids() == {"u1"}
+    finally:
+        store.close()

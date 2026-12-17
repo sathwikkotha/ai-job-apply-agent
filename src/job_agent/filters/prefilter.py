@@ -45,7 +45,9 @@ RE_INDIA_OR_REMOTE = re.compile(
     re.IGNORECASE,
 )
 RE_UNPAID = re.compile(
-    r"\b(unpaid|no\s+salary|commission[\s-]*(only|based)|equity[\s-]*only|volunteer)\b", re.IGNORECASE
+    r"\b(unpaid|no\s+salary|commission[\s-]*(only|based)|equity[\s-]*only|"
+    r"(?:unpaid\s+)?volunteer\s+(?:role|position|opportunity|only))\b",
+    re.IGNORECASE,
 )
 RE_FOREIGN_LOCK = re.compile(
     r"\b(us\s+citizen(s)?\s+only|usa[\s-]+based|us[\s-]+only|security\s+clearance|ts/sci|green\s+card\s+only|"

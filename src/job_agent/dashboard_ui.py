@@ -443,7 +443,9 @@ async function saveSettings() {
 
 async function triggerRun() {
   const btn = document.getElementById('runNowBtn');
-  btn.disabled = true; btn.textContent = 'Running...';
+  btn.disabled = true;
+  const startedAt = Date.now();
+  btn.textContent = 'Running... 0s';
   try {
     const res = await fetch('/api/run-now', {
       method: 'POST',
@@ -455,8 +457,22 @@ async function triggerRun() {
     });
     const data = await res.json();
     if (!res.ok) { showToast(data.detail || 'Run failed'); return; }
-    showToast(`Done: ${data.drafts} drafts, ${data.career_links} links`);
-    await loadDashboard(data.run_id);
+    while (true) {
+      await new Promise(r => setTimeout(r, 2500));
+      const sec = Math.round((Date.now() - startedAt) / 1000);
+      btn.textContent = `Running... ${sec}s`;
+      const stRes = await fetch('/api/run-status');
+      if (!stRes.ok) continue;
+      const st = await stRes.json();
+      if (!st.running) {
+        if (st.last_error) { showToast(`Error: ${st.last_error}`); break; }
+        const lr = st.latest_run;
+        const stats = (lr && lr.stats) || {};
+        showToast(`Done: ${stats.drafts || 0} drafts, ${stats.career_links || 0} links`);
+        await loadDashboard(lr ? lr.run_id : undefined);
+        break;
+      }
+    }
   } finally {
     btn.disabled = false; btn.textContent = 'Run Now';
   }

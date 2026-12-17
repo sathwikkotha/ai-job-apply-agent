@@ -107,6 +107,11 @@ class SeenJobStore:
         cur.execute(self._sql("SELECT 1 FROM seen_jobs WHERE uid = ?"), (uid,))
         return cur.fetchone() is not None
 
+    def load_seen_uids(self) -> set[str]:
+        cur = self._conn.cursor()
+        cur.execute("SELECT uid FROM seen_jobs")
+        return {str(row[0]) for row in cur.fetchall()}
+
     def mark_seen(self, uid: str, source: str, title: str, company: str, fit_score: int, reason: str = "") -> None:
         now_iso = datetime.now(timezone.utc).isoformat()
         cur = self._conn.cursor()

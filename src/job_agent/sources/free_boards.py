@@ -3,7 +3,9 @@
 import html
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from typing import Any
 
 import httpx
 from bs4 import BeautifulSoup
@@ -174,32 +176,42 @@ def fetch_all_free_boards(
     include_remote_apis: bool = True,
     client: httpx.Client | None = None,
 ) -> list[JobPosting]:
-    own_client = client is None
-    http = client or httpx.Client(timeout=20.0)
+    tasks: list[tuple[str, Any]] = []
+    for b in greenhouse_boards:
+        tasks.append((f"Greenhouse:{b}", lambda slug=b: _fetch_with_client(fetch_greenhouse, slug, client)))
+    for b in lever_boards:
+        tasks.append((f"Lever:{b}", lambda slug=b: _fetch_with_client(fetch_lever, slug, client)))
+    for b in ashby_boards:
+        tasks.append((f"Ashby:{b}", lambda slug=b: _fetch_with_client(fetch_ashby, slug, client)))
+    if include_remote_apis:
+        for fn in (fetch_remotive, fetch_remoteok):
+            tasks.append((fn.__name__, lambda f=fn: _fetch_with_client(f, None, client)))
+
+    if not tasks:
+        return []
+
+    def _run_task(item: tuple[str, Any]) -> list[JobPosting]:
+        label, fn = item
+        try:
+            return list(fn())
+        except Exception as exc:
+            logger.warning("Free board %s skipped: %s", label, exc)
+            return []
+
     results: list[JobPosting] = []
-    try:
-        for b in greenhouse_boards:
-            try:
-                results.extend(fetch_greenhouse(b, http))
-            except Exception as exc:
-                logger.warning("Greenhouse board %s skipped: %s", b, exc)
-        for b in lever_boards:
-            try:
-                results.extend(fetch_lever(b, http))
-            except Exception as exc:
-                logger.warning("Lever board %s skipped: %s", b, exc)
-        for b in ashby_boards:
-            try:
-                results.extend(fetch_ashby(b, http))
-            except Exception as exc:
-                logger.warning("Ashby board %s skipped: %s", b, exc)
-        if include_remote_apis:
-            for fn in (fetch_remotive, fetch_remoteok):
-                try:
-                    results.extend(fn(http))
-                except Exception as exc:
-                    logger.warning("Remote API %s skipped: %s", fn.__name__, exc)
-    finally:
-        if own_client:
-            http.close()
+    if client is not None:
+        for item in tasks:
+            results.extend(_run_task(item))
+        return results
+
+    with ThreadPoolExecutor(max_workers=min(6, len(tasks))) as pool:
+        for batch in pool.map(_run_task, tasks):
+            results.extend(batch)
     return results
+
+
+def _fetch_with_client(fn: Any, arg: str | None, shared_client: httpx.Client | None) -> list[JobPosting]:
+    if shared_client is not None:
+        return list(fn(arg, shared_client) if arg is not None else fn(shared_client))
+    with httpx.Client(timeout=20.0) as http:
+        return list(fn(arg, http) if arg is not None else fn(http))

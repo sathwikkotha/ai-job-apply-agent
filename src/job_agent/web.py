@@ -34,6 +34,7 @@ from job_agent.store import SeenJobStore
 load_dotenv()
 logger = logging.getLogger(__name__)
 _RUN_LOCK = threading.Lock()
+_LAST_RUN_ERROR = ""
 COOKIE_NAME = "job_agent_session"
 
 app = FastAPI(title="AI Engineer Job Agent")
@@ -195,11 +196,28 @@ def upload_resume(request: Request, payload: ResumeUploadPayload) -> dict[str, A
         store.close()
 
 
+@app.get("/api/run-status")
+def api_run_status(request: Request) -> dict[str, Any]:
+    _require_auth(request)
+    store = _open_store()
+    try:
+        latest = store.get_latest_run()
+        return {
+            "running": _RUN_LOCK.locked(),
+            "last_error": _LAST_RUN_ERROR,
+            "latest_run": latest,
+        }
+    finally:
+        store.close()
+
+
 @app.post("/api/run-now")
 def api_run_now(request: Request, payload: RunNowPayload) -> JSONResponse:
+    global _LAST_RUN_ERROR
     _require_auth(request)
     if not _RUN_LOCK.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="A pipeline run is already in progress.")
+    handed_to_thread = False
     try:
         store = _open_store()
         try:
@@ -208,13 +226,27 @@ def api_run_now(request: Request, payload: RunNowPayload) -> JSONResponse:
             store.close()
         settings["today_mode"] = payload.today_mode if payload.today_mode in ("24h", "ist_day") else "24h"
         cfg = build_run_config(settings, dry_run=payload.dry_run, trigger_kind="manual", allow_interactive_oauth=False)
-        stats = run_pipeline(cfg)
-        return JSONResponse(stats)
+        _LAST_RUN_ERROR = ""
+
+        def _manual_worker() -> None:
+            global _LAST_RUN_ERROR
+            try:
+                run_pipeline(cfg)
+            except Exception as exc:
+                _LAST_RUN_ERROR = str(exc)
+                logger.exception("Manual pipeline run failed")
+            finally:
+                _RUN_LOCK.release()
+
+        threading.Thread(target=_manual_worker, daemon=True).start()
+        handed_to_thread = True
+        return JSONResponse({"started": True})
     except Exception as exc:
-        logger.exception("Manual pipeline run failed")
+        logger.exception("Manual pipeline launch failed")
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     finally:
-        _RUN_LOCK.release()
+        if not handed_to_thread:
+            _RUN_LOCK.release()
 
 
 @app.post("/api/resend-digest")
