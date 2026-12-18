@@ -41,13 +41,14 @@ Run this PowerShell command in `E:\ai-job-apply-agent` (never commit the output!
    - `DEFAULT_SCHEDULE_TIME_IST` = `12:15`
 3. Deploy and open `https://<your-app>.onrender.com` to test login!
 
-## Step 5: Set Up Free Daily Heartbeat on cron-job.org (₹0)
-1. Sign up free at [cron-job.org](https://cron-job.org) → **Create cronjob**.
-2. **URL:** `https://<your-app>.onrender.com/api/tick?secret=<YOUR_CRON_SECRET>`
-3. **Schedule:** Every **30 minutes** (or every **1 hour**).
-   - Every ping wakes Render and checks your **IST time saved in the Web UI** (`12:15 IST` default).
-   - Once the clock passes your chosen time, it runs **1x for that IST day**, creates Gmail Drafts, emails your HTML Digest, and ignores extra ticks until tomorrow!
-4. Whenever you change the time in **Customize & Schedule** inside the Web UI, it takes effect automatically without editing `cron-job.org`.
+## Step 5: Automated Daily Wake + Tick via GitHub Actions (₹0, Timeout-Proof)
+Render Free sleeps after 15 minutes of inactivity and takes ~50s to cold-boot (which causes external 30s-timeout services like `cron-job.org` to abort before `/api/tick` runs). Instead, [daily.yml](.github/workflows/daily.yml) wakes `/healthz` with a **120s timeout** before calling `/api/tick`:
+1. In your private GitHub repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**, add:
+   - `RENDER_URL` = `https://<your-app>.onrender.com`
+   - `CRON_SECRET` = the same `CRON_SECRET` value set in Render Environment
+2. The workflow wakes Render hourly (`08:15`–`21:15 IST`), checks your **IST time saved in the Web UI** (`12:15 IST` default), runs **1x for that IST day** once past your chosen time, creates Gmail Drafts, emails your HTML Digest, and ignores extra ticks until tomorrow.
+3. Whenever you change the time in **Customize & Schedule** inside the Web UI, it takes effect automatically without editing any secrets or workflows.
+4. You can also test it anytime under GitHub **Actions** → **Daily AI Engineer Job Digest** → **Run workflow**.
 
 ## Running the Web Dashboard Locally First
 ```powershell
