@@ -119,6 +119,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
 <div class="wrap">
   <div class="health-row" id="healthRow"></div>
+  <div id="runAlert" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;
+    padding:10px 14px;border-radius:10px;font-size:13px;margin-bottom:14px;"></div>
 
   <div class="kpis" id="kpiRow"></div>
 
@@ -206,11 +208,21 @@ function renderHeaderAndKpis() {
     sel.appendChild(el('option', {value: ''}, 'No runs yet'));
   } else {
     for (const r of STATE.runs) {
+      const badge = r.status && r.status !== 'completed' ? ` [${r.status}]` : '';
       const opt = el('option', {value: r.run_id},
-        `${r.date_ist} (${r.trigger_kind}) — ${r.stats.drafts||0} drafts, ${r.stats.career_links||0} links`);
+        `${r.date_ist} (${r.trigger_kind})${badge} — ${r.stats.drafts||0} drafts, ${r.stats.career_links||0} links`);
       if (STATE.current_run && r.run_id === STATE.current_run.run_id) opt.selected = true;
       sel.appendChild(opt);
     }
+  }
+
+  const alertBox = document.getElementById('runAlert');
+  const errTxt = STATE.current_run && STATE.current_run.error_text;
+  if (errTxt) {
+    alertBox.textContent = errTxt;
+    alertBox.style.display = 'block';
+  } else {
+    alertBox.style.display = 'none';
   }
 
   const st = (STATE.current_run && STATE.current_run.stats) || {};

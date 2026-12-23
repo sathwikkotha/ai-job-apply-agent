@@ -138,7 +138,7 @@ class GmailClient:
         has_env_oauth = all(
             os.environ.get(k, "").strip() for k in ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN")
         )
-        token_payload = env_token or stored_token_json
+        token_payload = stored_token_json.strip() or env_token
         has_local = token_file.is_file() or (allow_interactive and credentials_file.is_file())
         if not (token_payload or has_env_oauth or has_local):
             return None

@@ -102,22 +102,29 @@ class GroqEvaluator:
             self._last_call_ts = time.monotonic()
 
             active_model = self.fallback_model if (attempt >= 2 and self.fallback_model) else self.model
-            resp = self._client.post(
-                GROQ_CHAT_URL,
-                headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-                json={
-                    "model": active_model,
-                    "temperature": 0.1,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": json.dumps(user_payload)},
-                    ],
-                },
-            )
-            if resp.status_code == 429 and attempt < 4:
+            try:
+                resp = self._client.post(
+                    GROQ_CHAT_URL,
+                    headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+                    json={
+                        "model": active_model,
+                        "temperature": 0.1,
+                        "response_format": {"type": "json_object"},
+                        "messages": [
+                            {"role": "system", "content": SYSTEM_PROMPT},
+                            {"role": "user", "content": json.dumps(user_payload)},
+                        ],
+                    },
+                )
+            except httpx.HTTPError as exc:
+                if attempt < 4:
+                    logger.warning("Groq transport error (%s): %s; retrying.", active_model, exc)
+                    time.sleep(2.0)
+                    continue
+                raise
+            if resp.status_code in (429, 500, 502, 503, 504) and attempt < 4:
                 retry_after = float(resp.headers.get("retry-after", "4"))
-                logger.info("Groq rate limit hit (%s); sleeping %.1fs.", active_model, retry_after)
+                logger.info("Groq HTTP %s (%s); sleeping %.1fs.", resp.status_code, active_model, retry_after)
                 time.sleep(min(retry_after, 25.0))
                 continue
             if resp.is_error:

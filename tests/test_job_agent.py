@@ -494,3 +494,143 @@ def test_web_auth_settings_and_cron_tick(monkeypatch, tmp_path: Path):
         assert store.load_seen_uids() == {"u1"}
     finally:
         store.close()
+
+
+def test_gmail_stored_token_beats_env_and_pipeline_survives_gmail_or_groq_errors(monkeypatch, tmp_path: Path):
+    import json
+
+    from job_agent.gmail_client import GmailClient
+
+    monkeypatch.setenv("GMAIL_TOKEN_JSON", json.dumps({"token": "env-stale", "refresh_token": "r1"}))
+    captured: dict[str, str] = {}
+
+    def fake_init(self, **kwargs):
+        captured["token_json"] = kwargs.get("token_json", "")
+
+    monkeypatch.setattr(GmailClient, "__init__", fake_init)
+    GmailClient.from_env(stored_token_json=json.dumps({"token": "db-fresh", "refresh_token": "r2"}))
+    assert "db-fresh" in captured["token_json"]
+
+    # Groq retries transient 503 + transport error
+    attempts = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise httpx.ConnectError("blip", request=request)
+        if attempts["n"] == 2:
+            return httpx.Response(503)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                '{"is_ai_engineer_role": true, "max_years_required": 2, '
+                                '"location_eligible": true, "fit_score": 8, '
+                                '"target_email": "hr@acme.ai", "reason": "Good fit.", '
+                                '"draft_subject": "App", "draft_body": "Hi, I build RAG.", '
+                                '"career_form_blurb": "I build RAG."}'
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    ev = GroqEvaluator(
+        "k",
+        {"name": "Sathwik"},
+        min_interval_s=0.0,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    out = ev.assess(
+        JobPosting(
+            uid="t1",
+            source="linkedin_post",
+            title="AI Engineer",
+            url="https://linkedin.com/t1",
+            description="Hiring AI Engineer with RAG in India. Email hr@acme.ai",
+        ),
+        ["hr@acme.ai"],
+    )
+    assert attempts["n"] == 3 and out.fit_score == 8
+
+    # Pipeline continues & records partial status if Gmail OAuth raises RefreshError, and survives 1 bad Groq item
+    def failing_gmail_from_env(*args, **kwargs):
+        raise RuntimeError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr("job_agent.pipeline.GmailClient.from_env", failing_gmail_from_env)
+    now = _utc(2026, 12, 23, 8, 0)
+    post1 = JobPosting(
+        uid="p_err",
+        source="linkedin_post",
+        title="AI Engineer 1",
+        url="https://linkedin.com/1",
+        description="Hiring AI Engineer with RAG and Python in India. Email a@x.in",
+        posted_at=now,
+        emails_in_text=["a@x.in"],
+    )
+    post2 = JobPosting(
+        uid="p_ok",
+        source="linkedin_post",
+        title="AI Engineer 2",
+        url="https://linkedin.com/2",
+        description="Hiring AI Engineer with Agents and Qdrant in India. Email b@x.in",
+        posted_at=now,
+        emails_in_text=["b@x.in"],
+    )
+    monkeypatch.setattr("job_agent.pipeline.fetch_linkedin_posts", lambda *a, **kw: [post1, post2])
+
+    class FlakyEvaluator:
+        def __init__(self, *args, **kwargs):
+            self.calls = 0
+
+        def assess(self, posting, emails):
+            self.calls += 1
+            if posting.uid == "p_err":
+                raise RuntimeError("Groq exhausted")
+            return FitAssessment(
+                is_ai_engineer_role=True,
+                max_years_required=2,
+                location_eligible=True,
+                fit_score=9,
+                target_email="b@x.in",
+                reason="Strong RAG fit.",
+                draft_subject="App",
+                draft_body="Hi",
+                career_form_blurb="Built RAG.",
+            )
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("job_agent.pipeline.GroqEvaluator", FlakyEvaluator)
+    db_file = tmp_path / "partial.db"
+    cfg = RunConfig(
+        candidate_profile={"name": "Sathwik Kotha"},
+        boards_config={"linkedin_post_queries": ["ai engineer"]},
+        groq_api_key="fake-groq",
+        apify_token="fake-apify",
+        enable_linkedin_public_jobs=False,
+        enable_free_ats_boards=False,
+        dry_run=False,
+        db_path=db_file,
+        output_dir=tmp_path / "out",
+    )
+    stats = run_pipeline(cfg, now_utc=now)
+    assert stats["drafts"] == 1
+    assert stats["eval_errors"] == 1
+
+    check_store = SeenJobStore(db_file)
+    try:
+        latest = check_store.get_latest_run()
+        assert latest is not None
+        assert latest["status"] == "partial"
+        assert "invalid_grant" in latest["error_text"]
+        assert check_store.has_seen("p_ok")
+        assert not check_store.has_seen("p_err")
+    finally:
+        check_store.close()

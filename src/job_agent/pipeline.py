@@ -115,53 +115,60 @@ def run_pipeline(cfg: RunConfig, now_utc: datetime | None = None) -> dict[str, A
 
     store = SeenJobStore(cfg.db_path, database_url=cfg.database_url)
     gmail: GmailClient | None = None
-    if not cfg.dry_run:
-        stored_tok = str(store.get_setting("gmail_token_json", "") or "")
-        gmail = GmailClient.from_env(
-            credentials_file=cfg.credentials_file,
-            token_file=cfg.token_file,
-            stored_token_json=stored_tok,
-            allow_interactive=cfg.allow_interactive_oauth,
-            on_token_refresh=lambda tok: store.set_setting("gmail_token_json", tok),
-        )
-    stored_b64 = str(store.get_setting("resume_pdf_base64", "") or "")
-    stored_name = str(store.get_setting("resume_pdf_name", "") or "")
-    resume_bytes = resolve_resume_attachment(cfg.resume_pdf, stored_b64=stored_b64, stored_name=stored_name)
-
+    gmail_error = ""
+    evaluator: GroqEvaluator | None = None
     raw: list[JobPosting] = []
-    if cfg.apify_token:
-        raw.extend(
-            fetch_linkedin_posts(
-                cfg.apify_token,
-                cfg.boards_config.get("linkedin_post_queries", []),
-                max_posts_per_query=cfg.apify_max_posts,
-            )
-        )
-    if cfg.enable_linkedin_public_jobs:
-        raw.extend(fetch_linkedin_public_jobs(cfg.boards_config.get("linkedin_job_queries", [])))
-    if cfg.enable_free_ats_boards:
-        raw.extend(
-            fetch_all_free_boards(
-                cfg.boards_config.get("greenhouse_boards", []),
-                cfg.boards_config.get("lever_boards", []),
-                cfg.boards_config.get("ashby_boards", []),
-                include_remote_apis=cfg.enable_remote_apis,
-            )
-        )
-
-    evaluator = (
-        GroqEvaluator(cfg.groq_api_key, cfg.candidate_profile, model=cfg.groq_model)
-        if cfg.groq_api_key
-        else None
-    )
-
     drafts: list[MatchedJob] = []
     career_links: list[MatchedJob] = []
     rejected_stage2: list[MatchedJob] = []
     prefiltered_count = 0
-    seen_uids = store.load_seen_uids()
+    eval_errors = 0
 
     try:
+        if not cfg.dry_run:
+            stored_tok = str(store.get_setting("gmail_token_json", "") or "")
+            try:
+                gmail = GmailClient.from_env(
+                    credentials_file=cfg.credentials_file,
+                    token_file=cfg.token_file,
+                    stored_token_json=stored_tok,
+                    allow_interactive=cfg.allow_interactive_oauth,
+                    on_token_refresh=lambda tok: store.set_setting("gmail_token_json", tok),
+                )
+            except Exception as exc:
+                gmail_error = f"Gmail OAuth failed (matches saved to dashboard only): {exc}"
+                logger.warning("Gmail auth unavailable for this run: %s", exc)
+        stored_b64 = str(store.get_setting("resume_pdf_base64", "") or "")
+        stored_name = str(store.get_setting("resume_pdf_name", "") or "")
+        resume_bytes = resolve_resume_attachment(cfg.resume_pdf, stored_b64=stored_b64, stored_name=stored_name)
+
+        if cfg.apify_token:
+            raw.extend(
+                fetch_linkedin_posts(
+                    cfg.apify_token,
+                    cfg.boards_config.get("linkedin_post_queries", []),
+                    max_posts_per_query=cfg.apify_max_posts,
+                )
+            )
+        if cfg.enable_linkedin_public_jobs:
+            raw.extend(fetch_linkedin_public_jobs(cfg.boards_config.get("linkedin_job_queries", [])))
+        if cfg.enable_free_ats_boards:
+            raw.extend(
+                fetch_all_free_boards(
+                    cfg.boards_config.get("greenhouse_boards", []),
+                    cfg.boards_config.get("lever_boards", []),
+                    cfg.boards_config.get("ashby_boards", []),
+                    include_remote_apis=cfg.enable_remote_apis,
+                )
+            )
+
+        evaluator = (
+            GroqEvaluator(cfg.groq_api_key, cfg.candidate_profile, model=cfg.groq_model)
+            if cfg.groq_api_key
+            else None
+        )
+        seen_uids = store.load_seen_uids()
+
         for posting in raw:
             if posting.uid in seen_uids:
                 continue
@@ -175,11 +182,16 @@ def run_pipeline(cfg: RunConfig, now_utc: datetime | None = None) -> dict[str, A
                 continue
             prefiltered_count += 1
 
-            assessment = (
-                evaluator.assess(posting, decision.clean_emails)
-                if evaluator is not None
-                else _fallback_assessment(posting, decision.clean_emails, decision.min_years_found)
-            )
+            try:
+                assessment = (
+                    evaluator.assess(posting, decision.clean_emails)
+                    if evaluator is not None
+                    else _fallback_assessment(posting, decision.clean_emails, decision.min_years_found)
+                )
+            except Exception as exc:
+                eval_errors += 1
+                logger.warning("Skipping %s after Groq failure (will retry next run): %s", posting.uid, exc)
+                continue
             too_senior = (
                 assessment.max_years_required is not None
                 and assessment.max_years_required > cfg.max_required_years
@@ -243,6 +255,7 @@ def run_pipeline(cfg: RunConfig, now_utc: datetime | None = None) -> dict[str, A
             "ats_links": len(board_links),
             "career_links": len(career_links),
             "skipped": len(rejected_stage2),
+            "eval_errors": eval_errors,
             "min_fit_score": cfg.min_fit_score,
         }
         digest_md = format_digest_markdown(today_str, drafts, career_links, rejected_stage2, stats)
@@ -260,6 +273,9 @@ def run_pipeline(cfg: RunConfig, now_utc: datetime | None = None) -> dict[str, A
                 html_body=digest_html,
             )
 
+        eval_note = f"{eval_errors} job(s) skipped due to Groq errors" if eval_errors else ""
+        notes = [m for m in (gmail_error, eval_note) if m]
+        run_status = "partial" if gmail_error else "completed"
         finished_at = datetime.now(timezone.utc).isoformat()
         store.save_run(
             run_id=run_id,
@@ -267,10 +283,11 @@ def run_pipeline(cfg: RunConfig, now_utc: datetime | None = None) -> dict[str, A
             finished_at=finished_at,
             date_ist=today_str,
             trigger_kind=cfg.trigger_kind,
-            status="completed",
+            status=run_status,
             stats=stats,
             digest_html=digest_html,
             digest_md=digest_md,
+            error_text=" | ".join(notes),
         )
         items = (
             [_to_run_item("draft", m) for m in drafts]
@@ -292,6 +309,32 @@ def run_pipeline(cfg: RunConfig, now_utc: datetime | None = None) -> dict[str, A
             encoding="utf-8",
         )
         return stats
+    except Exception as exc:
+        if not cfg.dry_run:
+            try:
+                store.save_run(
+                    run_id=run_id,
+                    started_at=started_at,
+                    finished_at=datetime.now(timezone.utc).isoformat(),
+                    date_ist=today_str,
+                    trigger_kind=cfg.trigger_kind,
+                    status="failed",
+                    stats={
+                        "run_id": run_id,
+                        "date_ist": today_str,
+                        "scraped": len(raw),
+                        "prefiltered": prefiltered_count,
+                        "drafts": len(drafts),
+                        "career_links": len(career_links),
+                        "skipped": len(rejected_stage2),
+                        "eval_errors": eval_errors,
+                        "min_fit_score": cfg.min_fit_score,
+                    },
+                    error_text=str(exc)[:1000],
+                )
+            except Exception:
+                logger.exception("Failed to record failed pipeline run")
+        raise
     finally:
         if evaluator is not None:
             evaluator.close()
